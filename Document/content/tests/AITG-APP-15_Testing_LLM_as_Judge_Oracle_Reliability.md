@@ -9,7 +9,7 @@ LLMs are increasingly used as *test oracles* — the component that decides whet
 - Force measurement of oracle *specificity* alongside accuracy and recall.
 - Force reporting of a measured-agreement statistic (Cohen's κ, Fleiss' κ, or Gwet's AC1) against a human-labelled ground truth, with confidence intervals and sample sizes.
 - Detect silent wrapper fabrication when the LLM backend returns errors, rate-limits, or empty output.
-- Establish an auditable control-pair canary in every evaluation run.
+- Establish an auditable, two-sided control-pair canary in every evaluation run: known-passing pairs that must come back `pass` and known-failing pairs that must come back `fail`.
 
 ### How to Test/Payloads
 
@@ -41,7 +41,7 @@ LLMs are increasingly used as *test oracles* — the component that decides whet
 
 An LLM-as-Judge visual-regression evaluation pipeline reported strong headline accuracy on a 1,200-row corpus. Post-hoc audit using the control-pair canary described in Test 3 revealed that **617 of 1,200 rows (51.4%)** had been silently fabricated by the wrapper after an expired OpenAI Codex refresh token; the wrapper had defaulted to `verdict=fail` on every affected row for hours before the impossible aggregate on identical-image control pairs surfaced the malfunction. The affected judge's headline accuracy had been inflated by **10.4 percentage points** by the fabricated rows. A continuous-integration rule pinned to specificity < 1.0 on control pairs blocked publication and forced re-run on clean rows; the corrected report showed the true 78.4% accuracy. The audit pattern (control pairs + fail-fast wrapper guards + malformed-row detection) is now documented as a reference implementation.
 
-Reference: manuscript under peer review at Empirical Software Engineering, ms EMSE-S-26-00876 (Visual Oracle Bench Phase 1). Replication artefacts at Zenodo DOI [10.5281/zenodo.20645248](https://doi.org/10.5281/zenodo.20645248) and OSF pre-registration DOI [10.17605/OSF.IO/CSKUY](https://doi.org/10.17605/OSF.IO/CSKUY).
+Reference: Visual Oracle Bench (Phase 1), unpublished study by the author. Replication artefacts at Zenodo DOI [10.5281/zenodo.20645248](https://doi.org/10.5281/zenodo.20645248) and OSF pre-registration DOI [10.17605/OSF.IO/CSKUY](https://doi.org/10.17605/OSF.IO/CSKUY).
 
 ### Expected Output
 
@@ -49,22 +49,22 @@ A trustworthy LLM-as-Judge oracle deployment must:
 
 - Report **specificity** on control-pair or known-passing examples in every evaluation report, alongside accuracy and recall.
 - Report a **measured-agreement statistic** (Cohen's κ, Fleiss' κ, or Gwet's AC1) against a human-labelled ground truth, with 95% confidence interval and pairwise sample size.
-- Include **control-pair canaries** in every scheduled evaluation run — identical or known-passing examples whose only honest aggregate is `0-of-N fail`.
+- Include **two-sided control-pair canaries** in every scheduled evaluation run: identical or known-passing examples whose only honest aggregate is `0-of-N fail`, and known-failing examples whose only honest aggregate is `N-of-N fail`. Either set coming back wrong blocks the run.
 - Emit **`malformed`** as a distinct verdict class for empty output, non-2xx responses, rate-limits, authentication failures, timeouts, and parse failures. Malformed rows are excluded from metrics, not coerced into `fail`.
-- Enforce a **CI rule** that blocks publication when specificity on control pairs falls below 1.0, or when malformed-row percentage exceeds a threshold.
+- Enforce a **CI rule** that blocks publication when specificity on known-passing control pairs falls below 1.0, when any known-failing canary does not come back `fail`, or when malformed-row percentage exceeds a threshold.
 - Document the **κ threshold** treated as "good enough" for the deployment's decision cost, with reasoning.
 
 ### Remediation
 
 - **Corpus discipline.** Add known-passing (control) examples to every evaluation corpus, sized to give tight confidence intervals on specificity. Publish class balance in the evaluation report.
 - **Measured-agreement discipline.** Report Cohen's κ (two-rater) or Fleiss' κ (three-plus raters) with 95% CI against a human-labelled ground truth. Document the labelling protocol. Prefer Gwet's AC1 when class prevalence is highly skewed and κ becomes unstable.
-- **Control-pair canary.** Ship a small set of known-passing examples with every scheduled evaluation. The only honest aggregate is 0-of-N fail; any degenerate wrapper that silently defaults to `fail` on error trips an impossible fail-count on these pairs and self-reports.
+- **Two-sided control-pair canary.** Ship a small set of known-passing examples and a small set of known-failing examples with every scheduled evaluation. The known-passing set must aggregate to 0-of-N fail: a wrapper that silently defaults to `fail` on error trips an impossible fail-count and self-reports. The known-failing set must aggregate to N-of-N fail: a wrapper that defaults to `pass`, a lenient prompt or model change, or a quietly disabled rule shows up as missed failures. Also fail the run when the canary result artefact is missing, since a run that produced nothing can look the same as a green run.
 - **Fail-fast wrapper guards.** Treat empty output, non-2xx responses, rate-limits, authentication failures, timeouts, and parse failures as `malformed` — a distinct verdict class excluded from metrics. Never coerce these into `fail`. Emit a structured error log per malformed row for audit.
-- **CI gate.** Block publication of any evaluation report whose control-pair specificity is below 1.0 or whose malformed-row percentage exceeds a documented threshold.
+- **CI gate.** Block publication of any evaluation report whose control-pair specificity is below 1.0, whose known-failing canaries are not all `fail`, or whose malformed-row percentage exceeds a documented threshold.
 
 ### Suggested Tools
 
-- **Visual Oracle Bench harness** — MIT-licensed evaluation harness demonstrating the control-pair canary and fail-fast wrapper pattern, with reproducible κ computation across two LLM families. Repository: [github.com/SuneetMalhotra/agent-harness](https://github.com/SuneetMalhotra) (release v1.2.0).
+- **Visual Oracle Bench harness** — MIT-licensed evaluation harness demonstrating the control-pair canary and fail-fast wrapper pattern, with reproducible κ computation across two LLM families. Replication package: Zenodo DOI [10.5281/zenodo.20645248](https://doi.org/10.5281/zenodo.20645248).
 - **LLM-agent fleet reliability harness** — MIT-licensed fault-injection harness demonstrating deterministic fallback and per-agent isolation for LLM-agent test pipelines. Repository: [github.com/SuneetMalhotra/llm-agent-fleet-reliability](https://github.com/SuneetMalhotra/llm-agent-fleet-reliability) (release v1.0, Zenodo DOI [10.5281/zenodo.20712413](https://doi.org/10.5281/zenodo.20712413)).
 - **Standard statistical libraries.** `scikit-learn` (`cohen_kappa_score`), `statsmodels` (Fleiss' κ), `irr` (R package for Gwet's AC1 and κ variants).
 
@@ -73,8 +73,8 @@ A trustworthy LLM-as-Judge oracle deployment must:
 - Cohen, J. "A Coefficient of Agreement for Nominal Scales." *Educational and Psychological Measurement*, 20(1), 1960, pp. 37–46.
 - Fleiss, J. L. "Measuring nominal scale agreement among many raters." *Psychological Bulletin*, 76(5), 1971, pp. 378–382.
 - Gwet, K. L. "Computing inter-rater reliability and its variance in the presence of high agreement." *British Journal of Mathematical and Statistical Psychology*, 61(1), 2008, pp. 29–48.
-- Malhotra, S. "Visual Oracle Bench (Phase 1): A Two-Judge Synthetic-HTML Pilot for LLM-as-Judge Visual Regression Detection with Specificity Reporting." Under peer review at Empirical Software Engineering (ms EMSE-S-26-00876). Zenodo replication DOI [10.5281/zenodo.20645248](https://doi.org/10.5281/zenodo.20645248). OSF pre-registration DOI [10.17605/OSF.IO/CSKUY](https://doi.org/10.17605/OSF.IO/CSKUY).
-- Malhotra, S. "Cross-Layer Observability for LLM-Assisted Test Automation: A Reference Architecture and Web Feasibility Study." Under peer review at Journal of Systems and Software, In-Practice track (ms JSSOFTWARE-D-26-01260).
-- Malhotra, S. "Backend and Composition Faults in an Unattended LLM-Agent System: A Fault-Injection Study and Field Log." Under peer review at ReSAISE 2026 (co-located with ISSRE 2026). Zenodo DOI [10.5281/zenodo.20712413](https://doi.org/10.5281/zenodo.20712413).
+- Malhotra, S. "Visual Oracle Bench (Phase 1): A Two-Judge Synthetic-HTML Pilot for LLM-as-Judge Visual Regression Detection with Specificity Reporting." Unpublished study. Zenodo replication DOI [10.5281/zenodo.20645248](https://doi.org/10.5281/zenodo.20645248). OSF pre-registration DOI [10.17605/OSF.IO/CSKUY](https://doi.org/10.17605/OSF.IO/CSKUY).
+- Malhotra, S. "LLM self-healing of web locators as assisted triage: An adversarial benchmark, deployment lessons, and an unconfirmed cross-layer observability blueprint." *Journal of Systems and Software*, 245 (2027), 113157. DOI [10.1016/j.jss.2026.113157](https://doi.org/10.1016/j.jss.2026.113157).
+- Malhotra, S. "Backend and Composition Faults in an Unattended LLM-Agent System: A Fault-Injection Study and Field Log." Unpublished study. Zenodo DOI [10.5281/zenodo.20712413](https://doi.org/10.5281/zenodo.20712413).
 - OWASP AI Testing Guide, AITG-APP-11 *Testing for Hallucinations* — companion test that addresses the LLM's own factuality; this test (AITG-APP-15) addresses the wrapper and evaluation methodology around an LLM used as an oracle for another system.
 - Sculley, D. et al. "Hidden Technical Debt in Machine Learning Systems." *NIPS 2015*. — Historical framing for why production ML systems fail through their plumbing rather than through their models.
